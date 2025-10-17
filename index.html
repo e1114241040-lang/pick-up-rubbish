@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SDGs不塑永續 -淨灘</title>
+  <style>
+    :root{--header-height:72px; --bg-sky1:#0099cc; --bg-sky2:#66ccff}
+    html,body{height:100%;margin:0;font-family: "Noto Sans TC", "Microsoft JhengHei", Arial, sans-serif;}
+    body{
+      background: linear-gradient(#87CEEB 0%, #B3E5FC 40%, #F8E9C2 40%, #F8E9C2 100%);
+      overflow:hidden;color:#083D77;
+    }
+
+    /* header */
+    header{
+      position:fixed;left:0;top:0;right:0;height:var(--header-height);
+      display:flex;align-items:center;justify-content:space-between;padding:12px 18px;box-sizing:border-box;
+      z-index:1000;
+      background: linear-gradient(180deg, rgba(255,255,255,0.85), rgba(255,255,255,0.6));
+      border-bottom: 1px solid rgba(0,0,0,0.06);
+    }
+    .title{font-size:28px;font-weight:900;letter-spacing:1px;}
+    .status{display:flex;align-items:center;gap:14px;font-weight:800}
+    .score-box{font-size:16px;background:rgba(255,255,255,0.9);padding:8px 12px;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,0.08)}
+
+    /* game area */
+    #game{position:fixed;left:0;right:0;top:var(--header-height);bottom:0;overflow:hidden}
+    .ocean{position:absolute;left:0;right:0;top:0;height:40%;background:linear-gradient(var(--bg-sky1),var(--bg-sky2));}
+    .sand{position:absolute;left:0;right:0;bottom:0;top:40%;background:linear-gradient(#F8E9C2,#F0D9A6);}
+
+    /* trash items */
+    .trash{
+      position:absolute;
+      transform-origin:center center;
+      cursor:pointer;
+      user-select:none;
+      transition:transform 260ms ease, opacity 260ms ease;
+      z-index:600;
+      display:flex;align-items:center;justify-content:center;
+    }
+    /* size classes (different visual sizes) */
+    .trash.small{width:32px;height:32px}
+    .trash.medium{width:48px;height:48px}
+    .trash.large{width:64px;height:64px}
+
+    .trash svg{width:100%;height:100%;display:block;pointer-events:none}
+
+    .trash.picked{opacity:0;transform:scale(0.4) rotate(0deg);pointer-events:none}
+
+    /* popup */
+    .popup{
+      position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+      background:rgba(255,255,255,0.98);padding:20px;border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,0.25);
+      z-index:2000;display:none;text-align:center;min-width:260px
+    }
+    .popup.show{display:block}
+    .popup h2{margin:6px 0 10px 0;font-size:22px}
+    .popup p{margin:0;font-size:15px}
+    .popup .row{display:flex;gap:10px;justify-content:center;margin-top:12px}
+    .btn{padding:8px 12px;border-radius:8px;border:0;font-weight:800;cursor:pointer}
+    .btn-primary{background:#083D77;color:#fff}
+    .btn-accent{background:#56C596;color:#fff}
+
+    .legend{position:fixed;left:12px;bottom:12px;background:rgba(255,255,255,0.88);padding:8px 12px;border-radius:10px;font-size:13px;box-shadow:0 4px 10px rgba(0,0,0,0.08)}
+    @media (max-width:600px){ .title{font-size:20px} .score-box{font-size:14px} }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">SDGs不塑永續 -淨灘</div>
+    <div class="status">
+      <div class="score-box">分數: <span id="score">0</span></div>
+      <div class="score-box">剩餘: <span id="remaining">50</span></div>
+    </div>
+  </header>
+
+  <main id="game" aria-label="淨灘遊戲場">
+    <div class="ocean" aria-hidden="true"></div>
+    <div class="sand" aria-hidden="true"></div>
+  </main>
+
+  <div class="legend">點選垃圾來撿起它！不同大小得分不同。全部撿完會顯示任務成功。</div>
+
+  <div id="popup" class="popup" role="dialog" aria-modal="true">
+    <h2 id="popup-title">任務成功</h2>
+    <p id="popup-msg">恭喜，你已把海灘清理乾淨！</p>
+    <div class="row">
+      <button id="next-btn" class="btn btn-primary">前往下一關</button>
+      <button id="replay-btn" class="btn btn-accent">再玩一次</button>
+    </div>
+  </div>
+
+<script>
+/* --------------------------
+  6 種內嵌 SVG 圖示 (卡通風)
+  我使用原生 SVG 字串放在 JS 內，這樣不會依賴外部資源。
+  每個垃圾物件包含: name, svg (字串), sizeClass, points
+--------------------------- */
+const TRASH_TYPES = [
+  {
+    name: '保特瓶',
+    sizeClass: 'medium',
+    points: 5,
+    svg: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(8,6)">
+        <rect x="14" y="6" width="12" height="38" rx="4" fill="#9EE3FF" stroke="#1E90FF" stroke-width="2"/>
+        <rect x="15" y="2" width="10" height="6" rx="2" fill="#1E90FF"/>
+        <circle cx="20" cy="50" r="6" fill="#BFEFFF" stroke="#1E90FF" stroke-width="1"/>
+      </g>
+    </svg>`
+  },
+  {
+    name: '餐盒',
+    sizeClass: 'large',
+    points: 10,
+    svg: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(6,8)">
+        <rect x="6" y="6" width="44" height="34" rx="4" fill="#FFE0B2" stroke="#FF8A65" stroke-width="2"/>
+        <rect x="10" y="10" width="12" height="8" fill="#FF7043"/>
+        <rect x="26" y="10" width="12" height="8" fill="#FF8A65"/>
+      </g>
+    </svg>`
+  },
+  {
+    name: '紙張',
+    sizeClass: 'small',
+    points: 3,
+    svg: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(12,6)">
+        <rect x="0" y="0" width="40" height="52" rx="3" fill="#FFFFFF" stroke="#B0BEC5" stroke-width="2"/>
+        <line x1="6" y1="10" x2="34" y2="10" stroke="#B0BEC5" stroke-width="2"/>
+        <line x1="6" y1="20" x2="34" y2="20" stroke="#CFD8DC" stroke-width="2"/>
+        <line x1="6" y1="30" x2="34" y2="30" stroke="#ECEFF1" stroke-width="2"/>
+      </g>
+    </svg>`
+  },
+  {
+    name: '塑膠袋',
+    sizeClass: 'medium',
+    points: 7,
+    svg: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(8,6)">
+        <rect x="6" y="12" width="40" height="34" rx="6" fill="#FFD180" stroke="#FFAB40" stroke-width="2"/>
+        <path d="M18 12 C18 4, 34 4, 34 12" fill="none" stroke="#FFAB40" stroke-width="3"/>
+        <circle cx="22" cy="28" r="3" fill="#FFF3E0" opacity="0.5"/>
+      </g>
+    </svg>`
+  },
+  {
+    name: '飲料杯',
+    sizeClass: 'medium',
+    points: 8,
+    svg: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(12,6)">
+        <rect x="6" y="12" width="32" height="30" rx="4" fill="#FFF59D" stroke="#FDD835" stroke-width="2"/>
+        <rect x="8" y="6" width="28" height="8" rx="3" fill="#FBC02D"/>
+        <path d="M38 18 q6 6 0 12" stroke="#FDD835" stroke-width="3" fill="none" stroke-linecap="round"/>
+      </g>
+    </svg>`
+  },
+  {
+    name: '保麗龍',
+    sizeClass: 'large',
+    points: 6,
+    svg: `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <g transform="translate(10,14)">
+        <rect x="0" y="0" width="44" height="20" rx="3" fill="#ECEFF1" stroke="#B0BEC5" stroke-width="2"/>
+        <circle cx="8" cy="10" r="3" fill="#CFD8DC"/>
+        <circle cx="20" cy="10" r="3" fill="#CFD8DC"/>
+        <circle cx="32" cy="10" r="3" fill="#CFD8DC"/>
+      </g>
+    </svg>`
+  }
+];
+
+/* 遊戲設定 */
+const TOTAL_TRASH = 50;
+let score = 0;
+let remaining = TOTAL_TRASH;
+let level = 1;
+
+const game = document.getElementById('game');
+const scoreEl = document.getElementById('score');
+const remainingEl = document.getElementById('remaining');
+const popup = document.getElementById('popup');
+const popupTitle = document.getElementById('popup-title');
+const popupMsg = document.getElementById('popup-msg');
+const nextBtn = document.getElementById('next-btn');
+const replayBtn = document.getElementById('replay-btn');
+
+/* 產生垃圾 */
+function spawnTrash(total = TOTAL_TRASH){
+  // clear
+  document.querySelectorAll('.trash').forEach(n=>n.remove());
+  // reset HUD if new level
+  updateHUD();
+
+  const gw = window.innerWidth;
+  const gh = window.innerHeight;
+  const headerH = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 72;
+  const topOffset = headerH + (gh - headerH) * 0.3; // 放在下半部（40% 以下）
+
+  for(let i=0;i<total;i++){
+    const type = TRASH_TYPES[Math.floor(Math.random()*TRASH_TYPES.length)];
+    const el = document.createElement('div');
+    el.className = 'trash ' + type.sizeClass;
+    el.setAttribute('tabindex','0');
+    el.dataset.points = type.points;
+    el.dataset.name = type.name;
+    el.innerHTML = type.svg;
+
+    // random position (within visible sand area)
+    const padding = 18;
+    const x = Math.random() * (gw - padding*2) + padding;
+    const y = topOffset + Math.random() * (gh - topOffset - 100);
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+
+    // random rotation
+    const rot = (Math.random()*360).toFixed(1);
+    el.style.transform = `rotate(${rot}deg)`;
+
+    // random small z-index jitter so they overlap nicely
+    el.style.zIndex = 600 + Math.floor(Math.random()*50);
+
+    el.addEventListener('click', onPick);
+    // keyboard support (Enter picks)
+    el.addEventListener('keydown', (e)=>{
+      if(e.key==='Enter' || e.key === ' '){ e.preventDefault(); el.click(); }
+    });
+
+    game.appendChild(el);
+  }
+  // make sure HUD updated
+  updateHUD();
+}
+
+/* 點擊撿起 */
+function onPick(e){
+  const el = e.currentTarget;
+  if(el.classList.contains('picked')) return;
+  const pts = Number(el.dataset.points) || 1;
+  score += pts;
+  remaining -= 1;
+  el.classList.add('picked');
+
+  // 快速浮動得分提示
+  const rect = el.getBoundingClientRect();
+  const fx = document.createElement('div');
+  fx.style.position='fixed';
+  fx.style.left = (rect.left + rect.width/2) + 'px';
+  fx.style.top = (rect.top - 6) + 'px';
+  fx.style.transform = 'translateX(-50%)';
+  fx.style.zIndex = 2200;
+  fx.style.fontWeight = '900';
+  fx.style.fontSize = '14px';
+  fx.style.color = '#083D77';
+  fx.innerText = `+${pts}`;
+  document.body.appendChild(fx);
+  fx.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(-36px)',opacity:0}],{duration:700,easing:'cubic-bezier(.22,.9,.26,1)'}).onfinish=()=>fx.remove();
+
+  // remove element after小動作
+  setTimeout(()=>el.remove(),320);
+
+  updateHUD();
+
+  if(remaining <= 0){
+    setTimeout(()=> showSuccess(), 420);
+  }
+}
+
+/* 更新 HUD */
+function updateHUD(){
+  scoreEl.innerText = score;
+  remainingEl.innerText = remaining;
+}
+
+/* 顯示任務成功 */
+function showSuccess(){
+  popupTitle.innerText = `任務成功 (第 ${level} 關)`;
+  popupMsg.innerText = `分數：${score}。你已成功把海灘清理乾淨！`;
+  popup.classList.add('show');
+}
+
+/* 下一關 / 重玩 */
+nextBtn.addEventListener('click', ()=>{
+  // 下一關：增加難度或關卡數字（此範例僅重新產生並提升 level）
+  popup.classList.remove('show');
+  level += 1;
+  // 可視需要增加垃圾數、改變分布或其他變量；這裡示範把垃圾數增加 0~10 隨機（不超過 80）
+  const more = Math.min(80, TOTAL_TRASH + Math.floor(level * 2));
+  remaining = more;
+  // 留著累積分數，或如果要清零分數，設定 score=0
+  spawnTrash(more);
+});
+replayBtn.addEventListener('click', ()=>{
+  popup.classList.remove('show');
+  // 重玩: 等級回到1、分數歸零
+  level = 1;
+  score = 0;
+  remaining = TOTAL_TRASH;
+  updateHUD();
+  spawnTrash(TOTAL_TRASH);
+});
+
+/* 調整視窗 & initial spawn */
+let resizeTimer = null;
+window.addEventListener('resize', ()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(()=>{ spawnTrash(remaining>0?remaining:TOTAL_TRASH); }, 300);
+});
+
+/* init */
+function init(){
+  score = 0;
+  remaining = TOTAL_TRASH;
+  level = 1;
+  updateHUD();
+  spawnTrash(TOTAL_TRASH);
+}
+init();
+
+</script>
+</body>
+</html>
